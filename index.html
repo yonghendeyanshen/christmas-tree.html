@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Merry Christmas</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    overflow: hidden;
+    background: #000000;
+    color: #f0d99e;
+    font-family: Georgia, "Times New Roman", serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+canvas {
+    position: absolute;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    cursor: grab;
+    touch-action: none;
+}
+
+canvas:active {
+    cursor: grabbing;
+}
+
+.headline {
+    position: absolute;
+    top: 5%;
+    width: 100%;
+    text-align: center;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-10px);
+    transition: opacity 0.45s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+}
+
+.eyebrow {
+    font: 600 11px/1.4 Arial, sans-serif;
+    letter-spacing: 6px;
+    color: #bfa66e;
+}
+
+.greeting {
+    font-size: clamp(36px, 7vw, 80px);
+    font-style: italic;
+    line-height: 1.15;
+    margin: 14px 0;
+    color: #fff0c8;
+    text-shadow: 0 0 24px rgba(229, 182, 76, 0.35);
+}
+
+.sub {
+    font: 10px/1.4 Arial, sans-serif;
+    letter-spacing: 4px;
+    color: #c7baa0;
+}
+
+.toolbar {
+    position: absolute;
+    bottom: 6%;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+}
+
+button {
+    background: rgba(14, 18, 17, 0.88);
+    color: #f0dfb4;
+    border: 1px solid rgba(198, 169, 98, 0.55);
+    border-radius: 30px;
+    padding: 12px 20px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    backdrop-filter: blur(8px);
+}
+
+button:hover {
+    background: rgba(115, 90, 42, 0.78);
+    border-color: rgba(246, 213, 130, 0.9);
+    color: #ffffff;
+    box-shadow: 0 0 18px rgba(229, 182, 76, 0.3);
+}
+
+.hint {
+    position: absolute;
+    bottom: 2%;
+    width: 100%;
+    text-align: center;
+    color: #9ba296;
+    font-size: 12px;
+    letter-spacing: 2px;
+    pointer-events: none;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="scene"></canvas>
+
+<div class="headline" id="headline">
+    <div class="eyebrow">✧ CHRISTMAS MAGIC ✧</div>
+    <div class="greeting">Merry Christmas</div>
+    <div class="sub">MAY ALL YOUR WISHES COME TRUE</div>
+</div>
+
+<div class="toolbar">
+    <button id="burst">✧ 星云绽放</button>
+    <button id="restore">♧ 重聚圣诞树</button>
+    <button id="spin">Ⅱ 暂停旋转</button>
+</div>
+
+<div class="hint">拖动旋转 · 点击释放星光</div>
+
+<script>
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d", { alpha: false });
+const headlineEl = document.getElementById("headline");
+
+let W, H, D;
+let angle = 0;
+// 初始处于星云绽放状态
+let spread = 1;
+let target = 1;
+let rotating = true;
+let dragging = false;
+let moved = false;
+let lastX = 0;
+
+const random = Math.random;
+const TAU = Math.PI * 2;
+
+const points = [];
+const streamlines = [];
+const snow = [];
+const stars = [];
+
+const colors = [
+    "#195c3f",
+    "#2c8558",
+    "#4ca679",
+    "#96c9a4",
+    "#d4a64a",
+    "#ffe08e",
+    "#fff6d6",
+    "#c93834"
+];
+
+const streamColors = [
+    "#ffe49e",
+    "#fff6d4",
+    "#e5b64c",
+    "#8ed4ae"
+];
+
+function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    D = Math.min(window.devicePixelRatio || 1, 3);
+
+    canvas.width = Math.round(W * D);
+    canvas.height = Math.round(H * D);
+
+    ctx.setTransform(D, 0, 0, D, 0, 0);
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+function addParticle(x, y, z, color, size, glow) {
+    const a = random() * TAU;
+    const b = random() * 2 - 1;
+    const r = 1.3 + random() * 2.7;
+
+    points.push({
+        x, y, z,
+        color,
+        size,
+        glow,
+        phase: random() * TAU,
+        bx: r * Math.sqrt(1 - b * b) * Math.cos(a),
+        by: r * b,
+        bz: r * Math.sqrt(1 - b * b) * Math.sin(a)
+    });
+}
+
+// ==============================
+// 生成圣诞树主体
+// ==============================
+
+for (let i = 0; i < 4700; i++) {
+    const t = random();
+    const y = -1.73 + t * 3.48;
+    const a = random() * TAU;
+    const tier = (t * 10) % 1;
+
+    const r =
+        1.62 * (1 - t) *
+        (0.73 + 0.27 * (1 - tier)) *
+        (0.35 + 0.65 * Math.sqrt(random()));
+
+    const k = random();
+    const color =
+        k < 0.61
+        ? colors[Math.floor(random() * 4)]
+        : k < 0.90
+        ? colors[4 + Math.floor(random() * 3)]
+        : colors[7];
+
+    addParticle(
+        Math.cos(a) * r,
+        y,
+        Math.sin(a) * r,
+        color,
+        0.48 + random() * 1.15,
+        k > 0.78
+    );
+}
+
+// ==============================
+// 金色螺旋灯带
+// ==============================
+
+for (let i = 0; i < 1000; i++) {
+    const t = i / 999;
+    const a = t * TAU * 8.5;
+    const r = 1.64 * (1 - t) + 0.025;
+
+    addParticle(
+        Math.cos(a) * r,
+        -1.74 + t * 3.48,
+        Math.sin(a) * r,
+        i % 4 ? "#ffd37d" : "#fff7dc",
+        0.85 + random() * 0.75,
+        i % 2 === 0
+    );
+}
+
+// 彩色装饰球
+for (let i = 0; i < 95; i++) {
+    const t = random() * 0.92;
+    const a = random() * TAU;
+    const r = 1.62 * (1 - t);
+
+    addParticle(
+        Math.cos(a) * r,
+        -1.73 + t * 3.48,
+        Math.sin(a) * r,
+        i % 3 === 0 ? "#cf323c" : "#fad275",
+        2.5 + random() * 2.5,
+        true
+    );
+}
+
+// 树干
+for (let i = 0; i < 140; i++) {
+    const a = random() * TAU;
+    const r = random() * 0.18;
+
+    addParticle(
+        Math.cos(a) * r,
+        -1.95 + random() * 0.35,
+        Math.sin(a) * r,
+        "#8f6b44",
+        0.82,
+        false
+    );
+}
+
+// 底部金色粒子光环
+for (let i = 0; i < 700; i++) {
+    const a = random() * TAU;
+    const r = 1.8 + random() * 0.72;
+
+    addParticle(
+        Math.cos(a) * r,
+        -1.92 + random() * 0.035,
+        Math.sin(a) * r,
+        i % 3 ? "#b59b58" : "#ffe9b0",
+        0.45 + random() * 0.75,
+        i % 5 === 0
+    );
+}
+
+// ==============================
+// 流线粒子特效（多条螺旋流线 + 拖尾粒子）
+// ==============================
+
+const streamCount = 14;
+const trailLength = 18;
+
+for (let s = 0; s < streamCount; s++) {
+    const basePhase = (s / streamCount) * TAU;
+    const turns = 3.5 + (s % 3) * 1.2;
+    const radialOffset = 0.14 + (s % 4) * 0.08;
+    const speed = (0.00022 + random() * 0.00018) * (s % 2 === 0 ? 1 : -1);
+    const color = streamColors[s % streamColors.length];
+    const burstRadius = 2.1 + (s % 5) * 0.42;
+
+    streamlines.push({
+        u: random(),
+        speed,
+        basePhase,
+        turns,
+        radialOffset,
+        color,
+        burstRadius,
+        trailLength,
+        baseSize: 1.15 + (s % 3) * 0.35
+    });
+}
+
+function getStreamPoint(stream, uWrapped, f, time) {
+    // 树态螺旋坐标
+    const theta = uWrapped * TAU * stream.turns + stream.basePhase;
+    const radius = 1.72 * (1 - uWrapped * 0.92) + stream.radialOffset;
+    const waveY = Math.sin(uWrapped * Math.PI * 6 + time * 0.0015 + stream.basePhase) * 0.04;
+
+    const tx = Math.cos(theta) * radius;
+    const ty = -1.78 + uWrapped * 3.72 + waveY;
+    const tz = Math.sin(theta) * radius;
+
+    // 绽放态三维涡旋流线坐标
+    const burstAngle = theta + time * 0.00035;
+    const burstElev = (uWrapped - 0.5) * 3.4;
+    const rXY = Math.sqrt(Math.max(0.05, stream.burstRadius * stream.burstRadius - burstElev * burstElev * 0.45));
+
+    const bx = Math.cos(burstAngle) * rXY;
+    const by = burstElev + Math.sin(uWrapped * TAU * 2 + time * 0.001) * 0.25;
+    const bz = Math.sin(burstAngle) * rXY;
+
+    return {
+        x: tx * (1 - f) + bx * f,
+        y: ty * (1 - f) + by * f,
+        z: tz * (1 - f) + bz * f
+    };
+}
+
+// 雪花
+for (let i = 0; i < 180; i++) {
+    snow.push({
+        x: random(),
+        y: random(),
+        size: 0.5 + random() * 1.4,
+        speed: 0.0004 + random() * 0.0012,
+        phase: random() * TAU
+    });
+}
+
+// 背景星光
+for (let i = 0; i < 110; i++) {
+    stars.push({
+        x: random(),
+        y: random(),
+        size: 0.35 + random() * 0.75,
+        phase: random() * TAU
+    });
+}
+
+function project(x, y, z, scale) {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+
+    const xx = x * c - z * s;
+    let zz = x * s + z * c;
+
+    const tilt = 0.095;
+    const yy = y * Math.cos(tilt) - zz * Math.sin(tilt);
+    zz = y * Math.sin(tilt) + zz * Math.cos(tilt);
+
+    const p = 7 / (7 - zz);
+
+    return {
+        x: W / 2 + xx * scale * p,
+        y: H * 0.515 - yy * scale * p,
+        z: zz,
+        p
+    };
+}
+
+function drawStar(x, y, r, time) {
+    ctx.save();
+    ctx.translate(x, y);
+
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 3.2);
+    halo.addColorStop(0, "rgba(255, 246, 206, 0.65)");
+    halo.addColorStop(0.35, "rgba(244, 197, 106, 0.16)");
+    halo.addColorStop(1, "rgba(244, 197, 106, 0)");
+
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 3.2, 0, TAU);
+    ctx.fill();
+
+    ctx.rotate(Math.sin(time * 0.001) * 0.08);
+    ctx.beginPath();
+
+    for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + i * Math.PI / 5;
+        const rr = i % 2 ? r * 0.43 : r;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr;
+
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+    }
+
+    ctx.closePath();
+
+    const gradient = ctx.createLinearGradient(-r, -r, r, r);
+    gradient.addColorStop(0, "#fffdf2");
+    gradient.addColorStop(0.55, "#f7d688");
+    gradient.addColorStop(1, "#bd8427");
+
+    ctx.fillStyle = gradient;
+    ctx.shadowColor = "rgba(255, 219, 135, 0.7)";
+    ctx.shadowBlur = 16;
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#fff5c8";
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function updateHeadlineVisibility() {
+    // spread 为 1 是星云绽放态（不显示），spread 为 0 是重聚圣诞树态（显示）
+    const showRatio = Math.max(0, Math.min(1, (0.65 - spread) / 0.55));
+    headlineEl.style.opacity = showRatio.toFixed(3);
+    headlineEl.style.transform = `translateY(${((1 - showRatio) * -10).toFixed(2)}px)`;
+}
+
+function animate(time) {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, W, H);
+
+    if (rotating && !dragging) {
+        angle += 0.004;
+    }
+
+    spread += (target - spread) * 0.028;
+    updateHeadlineVisibility();
+
+    const scale = Math.min(W / 5.4, H / 6);
+
+    // 背景星光
+    for (const star of stars) {
+        ctx.globalAlpha =
+            0.2 + 0.3 *
+            (1 + Math.sin(time * 0.001 + star.phase)) / 2;
+
+        ctx.fillStyle = "#ffefc7";
+        ctx.beginPath();
+        ctx.arc(star.x * W, star.y * H, star.size, 0, TAU);
+        ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+
+    // 地面微弱光晕
+    const floor = ctx.createRadialGradient(
+        W / 2, H * 0.83, 0,
+        W / 2, H * 0.83, scale * 2.2
+    );
+    floor.addColorStop(0, "rgba(198, 165, 72, 0.11)");
+    floor.addColorStop(1, "rgba(198, 165, 72, 0)");
+
+    ctx.fillStyle = floor;
+    ctx.save();
+    ctx.translate(0, H * 0.83);
+    ctx.scale(1, 0.24);
+    ctx.translate(0, -H * 0.83);
+    ctx.fillRect(0, 0, W, H * 2);
+    ctx.restore();
+
+    const list = [];
+
+    for (const o of points) {
+        const f = spread;
+        const wiggle = Math.sin(time * 0.0012 + o.phase) * 0.1 * f;
+
+        const p = project(
+            o.x * (1 - f) + (o.bx + wiggle) * f,
+            o.y * (1 - f) + o.by * f,
+            o.z * (1 - f) + o.bz * f,
+            scale
+        );
+
+        list.push({ o, ...p });
+    }
+
+    list.sort((a, b) => a.z - b.z);
+
+    for (const p of list) {
+        const o = p.o;
+        const twinkle = 0.76 + 0.24 * Math.sin(time * 0.002 + o.phase);
+        const r = o.size * p.p;
+        const baseAlpha = Math.max(
+            0.08,
+            Math.min(1, (0.58 + 0.15 * p.z) * twinkle + 0.16)
+        );
+
+        if (o.glow) {
+            ctx.fillStyle = o.color;
+            ctx.globalAlpha = baseAlpha * 0.09;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r * 2.2, 0, TAU);
+            ctx.fill();
+        }
+
+        ctx.fillStyle = o.color;
+        ctx.globalAlpha = baseAlpha;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, TAU);
+        ctx.fill();
+
+        if (r > 2.8) {
+            ctx.globalAlpha = 0.75;
+            ctx.fillStyle = "#fff9e0";
+            ctx.beginPath();
+            ctx.arc(
+                p.x - r * 0.25,
+                p.y - r * 0.32,
+                r * 0.28,
+                0, TAU
+            );
+            ctx.fill();
+        }
+    }
+
+    // ==============================
+    // 渲染流线粒子拖尾与流线光丝
+    // ==============================
+
+    const stepDelta = 0.0085;
+    for (const stream of streamlines) {
+        stream.u += stream.speed;
+        if (stream.u > 1) stream.u -= 1;
+        if (stream.u < 0) stream.u += 1;
+
+        const projectedTrail = [];
+        for (let k = 0; k < stream.trailLength; k++) {
+            const rawU = stream.u - k * stepDelta;
+            const wrappedU = ((rawU % 1) + 1) % 1;
+            const pt3d = getStreamPoint(stream, wrappedU, spread, time);
+            const proj = project(pt3d.x, pt3d.y, pt3d.z, scale);
+            projectedTrail.push({ k, ...proj });
+        }
+
+        // 绘制细流线连接带
+        for (let k = 0; k < projectedTrail.length - 1; k++) {
+            const a = projectedTrail[k];
+            const b = projectedTrail[k + 1];
+            const fade = 1 - k / stream.trailLength;
+
+            ctx.strokeStyle = stream.color;
+            ctx.globalAlpha = fade * fade * 0.42;
+            ctx.lineWidth = Math.max(0.4, stream.baseSize * fade * a.p * 0.75);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+        }
+
+        // 绘制拖尾粒子节点
+        for (let k = projectedTrail.length - 1; k >= 0; k--) {
+            const node = projectedTrail[k];
+            const fade = 1 - k / stream.trailLength;
+            const r = Math.max(0.45, stream.baseSize * (0.35 + 0.65 * fade) * node.p);
+
+            if (k < 3) {
+                ctx.fillStyle = stream.color;
+                ctx.globalAlpha = fade * 0.16;
+                ctx.beginPath();
+                ctx.arc(node.x, node.y, r * 2.4, 0, TAU);
+                ctx.fill();
+            }
+
+            ctx.fillStyle = k === 0 ? "#fffdf0" : stream.color;
+            ctx.globalAlpha = Math.min(0.95, fade * 0.88 + 0.06);
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, r, 0, TAU);
+            ctx.fill();
+        }
+    }
+
+    ctx.globalAlpha = 1 - spread * 0.94;
+    const top = project(0, 1.98, 0, scale);
+    drawStar(top.x, top.y, scale * 0.16, time);
+    ctx.globalAlpha = 1;
+
+    // 飘雪动画
+    for (const s of snow) {
+        s.y += s.speed;
+
+        if (s.y > 1) {
+            s.y = 0;
+            s.x = random();
+        }
+
+        const x = s.x * W + Math.sin(time * 0.0007 + s.phase) * 12;
+
+        ctx.globalAlpha = 0.22 + s.size * 0.2;
+        ctx.fillStyle = "#edf2ea";
+        ctx.beginPath();
+        ctx.arc(x, s.y * H, s.size, 0, TAU);
+        ctx.fill();
+    }
+
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(animate);
+}
+
+document.getElementById("burst").onclick = () => {
+    target = 1;
+};
+
+document.getElementById("restore").onclick = () => {
+    target = 0;
+};
+
+document.getElementById("spin").onclick = (e) => {
+    rotating = !rotating;
+    e.target.textContent = rotating
+        ? "Ⅱ 暂停旋转"
+        : "▷ 继续旋转";
+};
+
+canvas.addEventListener("pointerdown", e => {
+    dragging = true;
+    moved = false;
+    lastX = e.clientX;
+    canvas.setPointerCapture(e.pointerId);
+});
+
+canvas.addEventListener("pointermove", e => {
+    if (dragging) {
+        const dx = e.clientX - lastX;
+        if (Math.abs(dx) > 1) moved = true;
+        angle += dx * 0.009;
+        lastX = e.clientX;
+    }
+});
+
+canvas.addEventListener("pointerup", () => {
+    dragging = false;
+    if (!moved) {
+        target = 1 - target;
+    }
+});
+
+canvas.addEventListener("pointercancel", () => {
+    dragging = false;
+});
+
+updateHeadlineVisibility();
+requestAnimationFrame(animate);
+</script>
+
+</body>
+</html>
